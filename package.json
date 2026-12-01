@@ -1,0 +1,10 @@
+{
+  "name": "cuz-law-quiz-lottery",
+  "version": "1.0.0",
+  "private": true,
+  "description": "长治学院法律系迎新年法学知识答题抽奖静态网站",
+  "scripts": {
+    "serve": "node tests/serve.js",
+    "test": "node tests/site-check.js"
+  }
+}
