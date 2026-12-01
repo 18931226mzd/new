@@ -52,7 +52,8 @@
     fullscreen: '<path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>',
     sparkles: '<path d="m12 3-1.6 4.4L6 9l4.4 1.6L12 15l1.6-4.4L18 9l-4.4-1.6Z"/><path d="m5 3-.7 2.3L2 6l2.3.7L5 9l.7-2.3L8 6l-2.3-.7ZM19 15l-.7 2.3L16 18l2.3.7L19 21l.7-2.3L22 18l-2.3-.7Z"/>',
     lock: '<rect width="16" height="12" x="4" y="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
-    eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>'
+    eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',
+    qr: '<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1"/>'
   };
 
   const app = document.getElementById("app");
@@ -130,7 +131,8 @@
         lotteryCount: 1,
         registrationOpen: true,
         quizPublished: true,
-        allowRepeatWinners: false
+        allowRepeatWinners: false,
+        publicUrl: "https://18931226mzd.github.io/new/"
       },
       admin: {
         username: "现场管理员",
@@ -229,6 +231,47 @@
     return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   }
 
+  function normalizePublicBaseUrl(value) {
+    const fallback = "https://18931226mzd.github.io/new/";
+    let raw = String(value || "").trim() || fallback;
+    if (!/^https?:\/\//i.test(raw)) {
+      raw = `https://${raw}`;
+    }
+    try {
+      const url = new URL(raw);
+      if (!["http:", "https:"].includes(url.protocol)) return fallback;
+      url.hash = "";
+      url.search = "";
+      if (!url.pathname.endsWith("/")) {
+        url.pathname += "/";
+      }
+      return url.href;
+    } catch (error) {
+      return fallback;
+    }
+  }
+
+  function activityEntryUrl() {
+    return `${normalizePublicBaseUrl(state.settings.publicUrl)}#/home`;
+  }
+
+  function buildQrSvg(url) {
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(url, "Byte");
+      qr.make();
+      return qr.createSvgTag({
+        cellSize: 7,
+        margin: 4,
+        scalable: true,
+        alt: "活动入口二维码",
+        title: "扫码进入法学知识答题抽奖"
+      });
+    } catch (error) {
+      return '<div class="qr-error">二维码生成失败，请检查活动地址。</div>';
+    }
+  }
+
   function activeQuestions() {
     const disabled = new Set(state.disabledQuestions);
     return (window.APP_QUESTIONS || []).filter((question) => !disabled.has(question.id));
@@ -265,7 +308,7 @@
     const avatar = participant && participant.avatar ? participant.avatar : "";
     const nickname = participant && participant.nickname ? participant.nickname : "宾";
     return avatar
-      ? `<span class="person-avatar ${className || ""}"><img src="${escapeHtml(avatar)}" alt=""></span>`
+      ? `<span class="person-avatar ${className || ""}"><img src="${escapeHtml(avatar)}" alt="" data-fallback="${escapeHtml(getInitial(nickname))}"></span>`
       : `<span class="person-avatar ${className || ""}">${escapeHtml(getInitial(nickname))}</span>`;
   }
 
@@ -332,7 +375,7 @@
       <a class="skip-link" href="#main-content">跳到主要内容</a>
       <div class="header-inner">
         <a class="brand" href="#/home" aria-label="返回活动首页">
-          <img src="./assets/law-school-logo.png" alt="长治学院法律系">
+          <img src="./law-school-logo.png" alt="长治学院法律系" data-fallback="法" data-fallback-class="brand-image-fallback">
           <span class="brand-divider"></span>
           <span class="brand-copy">
             <strong>法学知识答题抽奖</strong>
@@ -354,7 +397,7 @@
     footer.innerHTML = `
       <div class="footer-inner">
         <span class="footer-brand">
-          <img src="./assets/law-school-emblem.jpg" alt="">
+          <img src="./law-school-emblem.jpg" alt="" data-fallback="法" data-fallback-class="footer-emblem-fallback">
           <span>长治学院法律系 · 学法学知识，赢新年好运</span>
         </span>
         <span class="footer-meta">
@@ -432,7 +475,7 @@
               <div class="avatar-field">
                 <label class="avatar-button" for="avatar-input" aria-label="上传头像">
                   ${state.user.avatar
-                    ? `<img id="avatar-preview" src="${escapeHtml(state.user.avatar)}" alt="">`
+                    ? `<img id="avatar-preview" src="${escapeHtml(state.user.avatar)}" alt="" data-fallback="${escapeHtml(getInitial(state.user.nickname))}" data-fallback-class="avatar-fallback-text" data-avatar-initial>`
                     : `<span id="avatar-preview" data-avatar-initial>${escapeHtml(getInitial(state.user.nickname))}</span>`}
                   <input id="avatar-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
                 </label>
@@ -582,7 +625,7 @@
           <div class="score-panel">
             <div class="score-user">
               <span class="score-avatar">${result.avatar
-                ? `<img src="${escapeHtml(result.avatar)}" alt="">`
+                ? `<img src="${escapeHtml(result.avatar)}" alt="" data-fallback="${escapeHtml(getInitial(nickname))}">`
                 : escapeHtml(getInitial(nickname))}</span>
               <div class="score-user-main">
                 <strong>${escapeHtml(nickname)}</strong>
@@ -679,7 +722,7 @@
         <div class="screen-shell">
           <header class="screen-head">
             <div class="screen-brand">
-              <img src="./assets/law-school-emblem.jpg" alt="">
+              <img src="./law-school-emblem.jpg" alt="" data-fallback="法" data-fallback-class="screen-emblem-fallback">
               <div>
                 <h1>${escapeHtml(state.settings.eventTitle)}</h1>
                 <p>${escapeHtml(state.settings.subtitle)} · 现场抽奖实时名单</p>
@@ -798,6 +841,10 @@
             <button class="quick-action" type="button" data-action="admin-tab" data-tab="settings">
               ${icon("settings", "lg")}
               <span><strong>活动设置</strong><span>题量、限时与抽奖人数</span></span>
+            </button>
+            <button class="quick-action" type="button" data-action="admin-tab" data-tab="qrcode">
+              ${icon("qr", "lg")}
+              <span><strong>发布二维码</strong><span>生成、下载与打印活动入口</span></span>
             </button>
           </div>
         </section>
@@ -950,6 +997,58 @@
       </div>`;
   }
 
+  function renderAdminQrCode() {
+    const publicBaseUrl = normalizePublicBaseUrl(state.settings.publicUrl);
+    const entryUrl = activityEntryUrl();
+    return `
+      <div class="qr-layout">
+        <section class="qr-poster" aria-label="活动二维码海报预览">
+          <div class="qr-poster-brand">
+            <img src="./law-school-emblem.jpg" alt="" data-fallback="法" data-fallback-class="qr-emblem-fallback">
+            <div>
+              <span>长治学院法律系</span>
+              <strong>迎新年法学知识答题抽奖</strong>
+            </div>
+          </div>
+          <div class="qr-code">${buildQrSvg(entryUrl)}</div>
+          <h3>扫码进入答题</h3>
+          <p>${escapeHtml(state.settings.subtitle)}</p>
+          <span class="qr-poster-foot">完成全部题目即可进入现场抽奖池</span>
+        </section>
+        <section class="qr-editor">
+          <div class="eyebrow">发布二维码</div>
+          <h3>生成活动入口码</h3>
+          <p>二维码会直接打开当前网站的用户答题首页。可下载 SVG 用于海报排版，或直接打印发布。</p>
+          <form id="qr-form">
+            <div class="field">
+              <label for="public-url">网站公开地址</label>
+              <input
+                id="public-url"
+                class="text-input"
+                name="publicUrl"
+                type="url"
+                value="${escapeHtml(publicBaseUrl)}"
+                placeholder="https://example.github.io/new/"
+                required
+              >
+              <span class="field-help">修改后点击“更新二维码”，二维码内容会同步更新。</span>
+            </div>
+            <button class="btn btn-primary btn-block" type="submit">${icon("qr")}更新二维码</button>
+          </form>
+          <div class="qr-link-box">
+            <span>二维码跳转地址</span>
+            <strong>${escapeHtml(entryUrl)}</strong>
+          </div>
+          <div class="button-row qr-actions">
+            <button class="btn btn-secondary" type="button" data-action="download-qr">${icon("download")}下载 SVG</button>
+            <button class="btn btn-secondary" type="button" data-action="print-qr">${icon("fullscreen")}打印海报</button>
+            <button class="btn btn-ghost" type="button" data-action="copy-link">${icon("copy")}复制链接</button>
+          </div>
+          <p class="qr-note">二维码由本机生成，不依赖第三方在线接口。现场打印时建议使用 5 厘米以上的二维码尺寸。</p>
+        </section>
+      </div>`;
+  }
+
   function renderAdminSecurity() {
     return `
       <div class="overview-grid">
@@ -972,13 +1071,14 @@
         </form>
         <section class="overview-block">
           <h3>活动链接</h3>
-          <p class="field-help" style="font-size: 12px; line-height: 1.8;">将当前页面链接发送给参与者，或在大屏设备上打开现场抽奖页面。静态版数据不会跨浏览器同步。</p>
+          <p class="field-help" style="font-size: 12px; line-height: 1.8;">将公开活动链接发送给参与者，或在大屏设备上打开现场抽奖页面。静态版数据不会跨浏览器同步。</p>
           <div class="field">
             <label for="activity-link">当前活动地址</label>
-            <input id="activity-link" class="text-input" readonly value="${escapeHtml(window.location.href.split("#")[0])}">
+            <input id="activity-link" class="text-input" readonly value="${escapeHtml(activityEntryUrl())}">
           </div>
           <div class="button-row">
             <button class="btn btn-secondary" type="button" data-action="copy-link">${icon("copy")}复制链接</button>
+            <button class="btn btn-secondary" type="button" data-action="admin-tab" data-tab="qrcode">${icon("qr")}发布二维码</button>
             <a class="btn btn-ghost" href="#/home" target="_blank" rel="noopener">${icon("eye")}预览观众端</a>
           </div>
         </section>
@@ -991,6 +1091,7 @@
       settings: renderAdminSettings,
       questions: renderAdminQuestions,
       data: renderAdminData,
+      qrcode: renderAdminQrCode,
       security: renderAdminSecurity
     }[ui.adminTab] || renderAdminOverview;
 
@@ -1013,17 +1114,19 @@
             ${adminTabButton("settings", "活动设置", "settings")}
             ${adminTabButton("questions", "题库管理", "list")}
             ${adminTabButton("data", "抽奖数据", "database")}
+            ${adminTabButton("qrcode", "发布二维码", "qr")}
             ${adminTabButton("security", "安全与链接", "shield")}
           </nav>
           <section class="admin-panel">
             <div class="admin-panel-head">
               <div>
-                <h2>${{ overview: "活动总览", settings: "活动设置", questions: "题库管理", data: "抽奖数据", security: "安全与链接" }[ui.adminTab]}</h2>
+                <h2>${{ overview: "活动总览", settings: "活动设置", questions: "题库管理", data: "抽奖数据", qrcode: "发布二维码", security: "安全与链接" }[ui.adminTab]}</h2>
                 <p>${{
                   overview: "查看活动状态并快速进入常用管理功能。",
                   settings: "调整活动名称、规则、题量、限时与抽奖人数。",
                   questions: "查看题目答案并控制本场启用范围。",
                   data: "核对现场名单、中奖结果并导出 CSV 文件。",
+                  qrcode: "生成指向用户答题首页的活动二维码，并下载或打印发布。",
                   security: "更新本地管理密码并复制活动链接。"
                 }[ui.adminTab]}</p>
               </div>
@@ -1489,6 +1592,70 @@
     showToast("活动设置已保存。", "success");
   }
 
+  function updateQrSettings(form) {
+    const data = new FormData(form);
+    const raw = String(data.get("publicUrl") || "").trim();
+    try {
+      const url = new URL(raw);
+      if (!["http:", "https:"].includes(url.protocol)) throw new Error("Unsupported protocol");
+    } catch (error) {
+      showToast("请输入完整的 http:// 或 https:// 活动地址。", "error");
+      return;
+    }
+    state.settings.publicUrl = normalizePublicBaseUrl(raw);
+    saveState();
+    renderAdmin();
+    showToast("二维码与活动链接已更新。", "success");
+  }
+
+  async function copyText(value) {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch (error) {
+      const input = document.createElement("textarea");
+      input.value = value;
+      input.style.position = "fixed";
+      input.style.opacity = "0";
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand("copy");
+      input.remove();
+    }
+  }
+
+  function downloadQrSvg() {
+    const svg = main.querySelector(".qr-code svg");
+    if (!svg) {
+      showToast("当前没有可下载的二维码。", "error");
+      return;
+    }
+    const clone = svg.cloneNode(true);
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    const content = `<?xml version="1.0" encoding="UTF-8"?>\n${clone.outerHTML}`;
+    const blob = new Blob([content], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "法学知识答题抽奖-活动二维码.svg";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("二维码 SVG 已下载。", "success");
+  }
+
+  function printQrPoster() {
+    if (!main.querySelector(".qr-poster")) {
+      showToast("当前没有可打印的二维码海报。", "error");
+      return;
+    }
+    document.body.classList.add("printing-qr");
+    const cleanup = () => document.body.classList.remove("printing-qr");
+    window.addEventListener("afterprint", cleanup, { once: true });
+    window.print();
+    window.setTimeout(cleanup, 1500);
+  }
+
   function updatePassword(form) {
     const data = new FormData(form);
     const current = String(data.get("currentPassword") || "");
@@ -1522,6 +1689,19 @@
       row.hidden = (query && !text.includes(query)) || !typeMatches;
     });
   }
+
+  document.addEventListener("error", (event) => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.dataset.fallback) return;
+    const fallback = document.createElement("span");
+    fallback.className = `${image.dataset.fallbackClass || "image-fallback"} image-fallback`;
+    fallback.textContent = image.dataset.fallback;
+    if (image.id) fallback.id = image.id;
+    if (image.hasAttribute("data-avatar-initial")) {
+      fallback.setAttribute("data-avatar-initial", "");
+    }
+    image.replaceWith(fallback);
+  }, true);
 
   document.addEventListener("click", async (event) => {
     const actionTarget = event.target.closest("[data-action]");
@@ -1565,17 +1745,12 @@
     } else if (action === "admin-logout") {
       await logoutAdmin();
     } else if (action === "copy-link") {
-      try {
-        await navigator.clipboard.writeText(window.location.href.split("#")[0]);
-        showToast("活动链接已复制。", "success");
-      } catch (error) {
-        const input = document.getElementById("activity-link");
-        if (input) {
-          input.select();
-          document.execCommand("copy");
-          showToast("活动链接已复制。", "success");
-        }
-      }
+      await copyText(activityEntryUrl());
+      showToast("活动链接已复制。", "success");
+    } else if (action === "download-qr") {
+      downloadQrSvg();
+    } else if (action === "print-qr") {
+      printQrPoster();
     } else if (action === "fullscreen") {
       if (!document.fullscreenElement) {
         document.documentElement.requestFullscreen?.().catch(() => {
@@ -1637,6 +1812,8 @@
       showToast("已进入活动管理台。", "success");
     } else if (form.id === "settings-form") {
       updateSettings(form);
+    } else if (form.id === "qr-form") {
+      updateQrSettings(form);
     } else if (form.id === "password-form") {
       updatePassword(form);
     }
