@@ -4,7 +4,7 @@
   const STORAGE_KEY = "cuz-law-lottery-state-v1";
   const SUPABASE_URL = "https://tyvyidqolkmicyvxnqxs.supabase.co";
   const SUPABASE_ANON_KEY = "sb_publishable_yMqok7UuWVITpvssXZjBKg_qvjMm1w2";
-  const SUPABASE_ADMIN_EMAIL = "admin@cuzlaw.com";
+  const SUPABASE_ADMIN_EMAIL = "3698540483@qq.com";
   const DEFAULT_RULES = [
     "每人仅有一次答题机会，请认真作答。",
     "请在页面显示的限时内完成答题，超时将自动提交。",
@@ -328,7 +328,10 @@
     if (userResult.error) throw userResult.error;
     cloud.user = userResult.data.user;
     cloud.userId = cloud.user ? cloud.user.id : "";
-    cloud.isAdmin = Boolean(cloud.user && cloud.user.app_metadata && cloud.user.app_metadata.role === "admin");
+    cloud.isAdmin = Boolean(cloud.user && (
+      (cloud.user.app_metadata && cloud.user.app_metadata.role === "admin")
+      || String(cloud.user.email || "").toLowerCase() === SUPABASE_ADMIN_EMAIL.toLowerCase()
+    ));
     return cloud.user;
   }
 
@@ -2134,7 +2137,10 @@
       }
       cloud.user = loginResult.data.user;
       cloud.userId = cloud.user.id;
-      cloud.isAdmin = Boolean(cloud.user.app_metadata && cloud.user.app_metadata.role === "admin");
+      cloud.isAdmin = Boolean(
+        (cloud.user.app_metadata && cloud.user.app_metadata.role === "admin")
+        || String(cloud.user.email || "").toLowerCase() === SUPABASE_ADMIN_EMAIL.toLowerCase()
+      );
       if (!cloud.isAdmin) {
         await db.auth.signOut();
         ui.loginError = "该账号尚未设置 app_metadata.role = admin。";

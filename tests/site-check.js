@@ -20,6 +20,7 @@ for (const file of [
   "image-data.js",
   "supabase.js",
   "supabase/schema.sql",
+  "supabase/migrations/20261205_admin_email.sql",
   "supabase/migrations/20261205_unique_nickname.sql",
   "law-school-logo.png",
   "law-school-emblem.jpg",
@@ -44,6 +45,7 @@ assert.match(appSource, /rpc\("draw_winners"/);
 assert.match(appSource, /该昵称已被使用/);
 assert.match(appSource, /isMobileClient/);
 assert.match(appSource, /丁未羊年/);
+assert.match(appSource, /3698540483@qq\.com/);
 assert.match(styles, /@media \(max-width: 620px\)/);
 assert.match(styles, /prefers-reduced-motion/);
 assert.doesNotMatch(appSource, /\.\/assets\//, "Runtime asset paths should not depend on the assets subdirectory");
@@ -54,6 +56,7 @@ assert.match(schema, /function public\.draw_winners/i);
 assert.match(schema, /function public\.upsert_profile/i);
 assert.match(schema, /users_nickname_unique/i);
 assert.match(read("supabase/migrations/20261205_unique_nickname.sql"), /users_nickname_unique/i);
+assert.match(read("supabase/migrations/20261205_admin_email.sql"), /3698540483@qq\.com/i);
 
 const sandbox = { window: {} };
 vm.runInNewContext(questionsSource, sandbox, { filename: "questions.js" });

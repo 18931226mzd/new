@@ -60,7 +60,7 @@ Supabase 项目“迎新晚会”的地址和 Publishable Key 已写入 `app.js`
 ```js
 const SUPABASE_URL = "https://tyvyidqolkmicyvxnqxs.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_yMqok7UuWVITpvssXZjBKg_qvjMm1w2";
-const SUPABASE_ADMIN_EMAIL = "admin@cuzlaw.com";
+const SUPABASE_ADMIN_EMAIL = "3698540483@qq.com";
 ```
 
 Publishable Key 可以公开放在前端，实际权限由 RLS 约束。
@@ -87,6 +87,12 @@ supabase/migrations/20261205_unique_nickname.sql
 
 迁移首先会列出重复昵称。如果存在重复记录，需要先修改或合并重复数据，再创建唯一索引。
 
+管理员邮箱权限也需要执行：
+
+```text
+supabase/migrations/20261205_admin_email.sql
+```
+
 ### 2. 开启匿名登录
 
 打开：
@@ -105,21 +111,26 @@ Authentication > Sign In / Providers > Anonymous Sign-Ins
 Authentication > Users > Add user
 ```
 
-创建以下管理员账号：
+当前管理员账号：
 
 ```text
-邮箱：admin@cuzlaw.com
-密码：自行设置至少 8 位字母与数字组合
+邮箱：3698540483@qq.com
+密码：不写入前端，请在管理端密码输入框中填写
 ```
 
-建议勾选自动确认邮箱。创建后，在 SQL Editor 中给该用户设置管理员角色：
+该账号的邮箱已经确认。管理员权限允许以下任一条件：
+
+- `app_metadata.role = admin`
+- JWT 中的已验证邮箱等于 `3698540483@qq.com`
+
+当前项目直接使用已验证邮箱授权，因此不必额外设置 App Metadata。如果需要继续使用角色方式，可以执行：
 
 ```sql
 update auth.users
 set raw_app_meta_data =
   coalesce(raw_app_meta_data, '{}'::jsonb)
   || '{"role":"admin"}'::jsonb
-where email = 'admin@cuzlaw.com';
+where email = '3698540483@qq.com';
 ```
 
 管理员必须先退出再用新密码登录，确保新 JWT 中包含：
