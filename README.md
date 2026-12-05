@@ -177,18 +177,19 @@ http://127.0.0.1:4173/#/admin
 
 ## GitHub Pages 部署
 
-仓库已经包含 GitHub Actions 工作流：
+当前仓库使用 `main` 分支根目录直接发布：
 
 ```text
-.github/workflows/pages.yml
+Settings > Pages > Deploy from a branch
+分支：main
+目录：/
 ```
 
-推送到 `main` 后：
+推送到 `main` 后，GitHub Pages 会自动重新构建。项目同时保留了 GitHub Actions 工作流，后续也可以切换为：
 
-1. 打开 GitHub 仓库的 `Settings > Pages`。
-2. 将 `Build and deployment` 的来源设为 `GitHub Actions`。
-3. 等待 `Deploy static site to GitHub Pages` 完成。
-4. 浏览器打开 `https://<username>.github.io/<repository>/`。
+```text
+Settings > Pages > GitHub Actions
+```
 
 当前项目默认公开地址为：
 
