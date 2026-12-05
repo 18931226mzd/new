@@ -2,8 +2,8 @@
   "use strict";
 
   const STORAGE_KEY = "cuz-law-lottery-state-v1";
-  const SUPABASE_URL = "https://ygmtfzbnkdffgqgjeubn.supabase.co";
-  const SUPABASE_ANON_KEY = "sb_publishable_P1E7C8imfI33T0GQqWpInw_n1_Kw-Ao";
+  const SUPABASE_URL = "https://tyvyidqolkmicyvxnqxs.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_yMqok7UuWVITpvssXZjBKg_qvjMm1w2";
   const SUPABASE_ADMIN_EMAIL = "admin@cuzlaw.com";
   const DEFAULT_RULES = [
     "每人仅有一次答题机会，请认真作答。",

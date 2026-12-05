@@ -58,8 +58,8 @@
 Supabase 项目“迎新晚会”的地址和 Publishable Key 已写入 `app.js`：
 
 ```js
-const SUPABASE_URL = "https://ygmtfzbnkdffgqgjeubn.supabase.co";
-const SUPABASE_ANON_KEY = "sb_publishable_P1E7C8imfI33T0GQqWpInw_n1_Kw-Ao";
+const SUPABASE_URL = "https://tyvyidqolkmicyvxnqxs.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_yMqok7UuWVITpvssXZjBKg_qvjMm1w2";
 const SUPABASE_ADMIN_EMAIL = "admin@cuzlaw.com";
 ```
 
