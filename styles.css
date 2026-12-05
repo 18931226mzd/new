@@ -1354,6 +1354,49 @@ p {
   font-size: 11px;
 }
 
+.screen-zodiac {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 13px 8px 9px;
+  border: 1px solid rgba(231, 199, 135, 0.22);
+  border-radius: 999px;
+  background: rgba(230, 192, 116, 0.06);
+  color: #f3dbad;
+}
+
+.screen-zodiac-character {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  transform: rotate(-4deg);
+  border: 1px solid rgba(235, 203, 137, 0.48);
+  color: #f6dca7;
+  font-family: var(--serif);
+  font-size: 23px;
+  font-weight: 700;
+}
+
+.screen-zodiac > span:last-child {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+}
+
+.screen-zodiac strong {
+  font-family: var(--serif);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.screen-zodiac small {
+  color: rgba(243, 219, 173, 0.52);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
 .screen-stats {
   display: flex;
   align-items: stretch;
@@ -1535,6 +1578,40 @@ p {
   border-radius: 4px;
   content: "";
   pointer-events: none;
+}
+
+.goat-watermark {
+  position: absolute;
+  z-index: 1;
+  top: 20px;
+  right: 24px;
+  width: min(27vw, 230px);
+  color: rgba(239, 206, 139, 0.16);
+  pointer-events: none;
+}
+
+.goat-mark {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.goat-mark path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.stage-year {
+  position: absolute;
+  z-index: 3;
+  top: 22px;
+  left: 28px;
+  color: rgba(238, 204, 139, 0.48);
+  font-family: var(--serif);
+  font-size: 11px;
 }
 
 .draw-content {
@@ -2621,6 +2698,14 @@ p {
     flex-direction: column;
   }
 
+  .screen-zodiac {
+    order: 2;
+  }
+
+  .screen-stats {
+    order: 3;
+  }
+
   .screen-stats {
     width: 100%;
   }
@@ -2647,6 +2732,12 @@ p {
 
   .draw-stage {
     min-height: 430px;
+  }
+
+  .goat-watermark {
+    top: 18px;
+    right: 14px;
+    width: 170px;
   }
 
   .screen-foot {

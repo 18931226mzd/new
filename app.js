@@ -2,25 +2,15 @@
   "use strict";
 
   const STORAGE_KEY = "cuz-law-lottery-state-v1";
-  const ADMIN_SESSION_KEY = "cuz-law-lottery-admin-session";
+  const SUPABASE_URL = "https://ygmtfzbnkdffgqgjeubn.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_P1E7C8imfI33T0GQqWpInw_n1_Kw-Ao";
+  const SUPABASE_ADMIN_EMAIL = "admin@cuzlaw.com";
   const DEFAULT_RULES = [
     "每人仅有一次答题机会，请认真作答。",
     "请在页面显示的限时内完成答题，超时将自动提交。",
     "本场随机抽取题目，全部答对方可进入抽奖池。",
     "现场大屏展示抽奖池名单，并由主持人统一抽奖。",
     "中奖结果以现场公示为准，请妥善保管个人物品。"
-  ];
-  const DEMO_NAMES = [
-    "林知夏",
-    "周明远",
-    "陈安然",
-    "李书宁",
-    "赵清和",
-    "孙若川",
-    "韩思远",
-    "郭予晴",
-    "王嘉言",
-    "刘星辰"
   ];
   const ICONS = {
     home: '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>',
@@ -62,6 +52,36 @@
   const footer = document.getElementById("site-footer");
   const toastRoot = document.getElementById("toast-root");
   const modalRoot = document.getElementById("modal-root");
+  const siteImages = window.SITE_IMAGES || {
+    logo: "./law-school-logo.png",
+    emblem: "./law-school-emblem.jpg"
+  };
+  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true
+    }
+  });
+  const cloud = {
+    ready: false,
+    loading: false,
+    userId: "",
+    user: null,
+    profile: null,
+    isAdmin: false,
+    stats: {
+      participantCount: 0,
+      qualifiedCount: 0,
+      winnerCount: 0,
+      roundCount: 0
+    },
+    allUsers: [],
+    error: ""
+  };
+
+  const favicon = document.querySelector('link[rel="icon"]');
+  if (favicon) favicon.href = siteImages.emblem;
 
   const ui = {
     adminTab: "overview",
@@ -74,15 +94,26 @@
     screenRollingWinner: [],
     screenDismissedRound: 0,
     profileError: false,
+    nicknameError: "",
     submitting: false
   };
 
   const pageTimers = [];
   let state = loadState();
-  let adminSession = sessionStorage.getItem(ADMIN_SESSION_KEY) === "active";
+  let lastMobileMode = isMobileClient();
 
   function icon(name, className) {
     return `<svg class="icon ${className || ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+  }
+
+  function goatMarkSvg(className) {
+    return `
+      <svg class="goat-mark ${className || ""}" viewBox="0 0 260 170" aria-hidden="true">
+        <path d="M116 132c-24-15-38-41-33-66 3-17 14-30 29-36-10 12-12 26-4 38 8 12 21 16 28 28"/>
+        <path d="M144 132c24-15 38-41 33-66-3-17-14-30-29-36 10 12 12 26 4 38-8 12-21 16-28 28"/>
+        <path d="M130 28v104M105 72c9 8 17 12 25 12s16-4 25-12M108 132l22 20 22-20"/>
+        <path d="M91 105c-15 2-26 9-31 21M169 105c15 2 26 9 31 21"/>
+      </svg>`;
   }
 
   function escapeHtml(value) {
@@ -105,20 +136,6 @@
     return Math.min(max, Math.max(min, Math.round(number)));
   }
 
-  function nowMinusMinutes(minutes) {
-    return new Date(Date.now() - minutes * 60 * 1000).toISOString();
-  }
-
-  function createDemoParticipants() {
-    return DEMO_NAMES.map((nickname, index) => ({
-      id: `demo-${index + 1}`,
-      nickname,
-      avatar: "",
-      enteredAt: nowMinusMinutes((DEMO_NAMES.length - index) * 3),
-      isDemo: true
-    }));
-  }
-
   function defaultState() {
     return {
       version: 1,
@@ -135,15 +152,14 @@
         publicUrl: "https://18931226mzd.github.io/new/"
       },
       admin: {
-        username: "现场管理员",
-        password: "CZXYLaw2026",
         displayName: "现场管理员"
       },
       user: {
         nickname: "",
+        phone: "",
         avatar: ""
       },
-      participants: createDemoParticipants(),
+      participants: [],
       winners: [],
       nextRound: 1,
       currentAttempt: null,
@@ -159,12 +175,10 @@
       if (!saved || typeof saved !== "object") return fallback;
       return {
         ...fallback,
-        ...saved,
         settings: { ...fallback.settings, ...(saved.settings || {}) },
         admin: { ...fallback.admin, ...(saved.admin || {}) },
         user: { ...fallback.user, ...(saved.user || {}) },
-        participants: Array.isArray(saved.participants) ? saved.participants : fallback.participants,
-        winners: Array.isArray(saved.winners) ? saved.winners : [],
+        currentAttempt: saved.currentAttempt && typeof saved.currentAttempt === "object" ? saved.currentAttempt : null,
         disabledQuestions: Array.isArray(saved.disabledQuestions) ? saved.disabledQuestions : []
       };
     } catch (error) {
@@ -174,15 +188,182 @@
 
   function saveState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        version: state.version,
+        settings: state.settings,
+        admin: state.admin,
+        user: state.user,
+        currentAttempt: state.currentAttempt,
+        disabledQuestions: state.disabledQuestions
+      }));
     } catch (error) {
       showToast("本地存储空间不足，头像可能未保存。", "error");
+    }
+  }
+
+  function supabaseErrorMessage(error, fallback) {
+    const message = String(error && error.message ? error.message : "");
+    if (/anonymous sign-ins are disabled/i.test(message)) {
+      return "Supabase 尚未开启匿名登录，请在 Authentication 设置中启用 Anonymous Sign-Ins。";
+    }
+    if (/Failed to fetch|NetworkError|Network request failed/i.test(message)) {
+      return "无法连接 Supabase，请检查网络和 Project URL。";
+    }
+    return message || fallback;
+  }
+
+  function isNicknameTakenError(error) {
+    const text = [error && error.message, error && error.details, error && error.hint].filter(Boolean).join(" ");
+    return (error && error.code === "23505") || /NICKNAME_TAKEN|users_nickname_unique|duplicate key/i.test(text);
+  }
+
+  function applyCloudProfile(profile) {
+    cloud.profile = profile || null;
+    if (!profile) return;
+    state.user.nickname = profile.nickname || state.user.nickname;
+    state.user.phone = profile.phone || "";
+    state.user.avatar = profile.avatar_data || state.user.avatar;
+  }
+
+  function answerToResult(answer, profile) {
+    if (!answer) return null;
+    return {
+      id: answer.id,
+      nickname: (profile && profile.nickname) || state.user.nickname || "参与者",
+      avatar: (profile && profile.avatar_data) || state.user.avatar || "",
+      passed: Number(answer.score) === Number(answer.total) && !answer.timed_out,
+      timedOut: Boolean(answer.timed_out),
+      score: Number(answer.score) || 0,
+      total: Number(answer.total) || 0,
+      durationMs: Number(answer.duration_ms) || 0,
+      submittedAt: answer.answered_at
+    };
+  }
+
+  async function refreshPublicStats() {
+    const { data, error } = await db.rpc("public_stats");
+    if (error) throw error;
+    cloud.stats = {
+      participantCount: Number(data && data.participant_count) || 0,
+      qualifiedCount: Number(data && data.qualified_count) || 0,
+      winnerCount: Number(data && data.winner_count) || 0,
+      roundCount: Number(data && data.round_count) || 0
+    };
+  }
+
+  async function refreshOwnData() {
+    if (!cloud.userId || cloud.isAdmin) return;
+    cloud.error = "";
+    const [profileResult, answerResult] = await Promise.all([
+      db.from("users").select("*").eq("id", cloud.userId).maybeSingle(),
+      db.from("answers").select("*").eq("user_id", cloud.userId).order("answered_at", { ascending: false }).limit(1).maybeSingle()
+    ]);
+    if (profileResult.error) throw profileResult.error;
+    if (answerResult.error) throw answerResult.error;
+    applyCloudProfile(profileResult.data);
+    state.result = answerToResult(answerResult.data, profileResult.data);
+    await refreshPublicStats();
+  }
+
+  async function refreshAdminData() {
+    if (!cloud.isAdmin) return;
+    cloud.error = "";
+    const { data, error } = await db
+      .from("users")
+      .select("id,nickname,phone,joined_at,avatar_data,is_winner,winner_round,won_at,answers(id,score,total,duration_ms,timed_out,answered_at)")
+      .order("joined_at", { ascending: true });
+    if (error) throw error;
+
+    cloud.allUsers = (Array.isArray(data) ? data : []).map((user) => ({
+      ...user,
+      answers: Array.isArray(user.answers) ? user.answers : user.answers ? [user.answers] : []
+    }));
+    state.participants = cloud.allUsers
+      .filter((user) => Array.isArray(user.answers) && user.answers.some((answer) => Number(answer.score) === Number(answer.total) && !answer.timed_out))
+      .map((user) => ({
+        id: user.id,
+        nickname: user.nickname,
+        avatar: user.avatar_data || "",
+        enteredAt: user.joined_at
+      }));
+    state.winners = cloud.allUsers
+      .filter((user) => user.is_winner)
+      .map((user) => ({
+        id: `${user.id}-${user.winner_round}`,
+        participantId: user.id,
+        nickname: user.nickname,
+        avatar: user.avatar_data || "",
+        round: Number(user.winner_round) || 0,
+        drawnAt: user.won_at
+      }))
+      .sort((left, right) => left.round - right.round);
+    state.nextRound = state.winners.reduce((max, winner) => Math.max(max, winner.round), 0) + 1;
+    const qualifiedCount = state.participants.length;
+    cloud.stats = {
+      participantCount: cloud.allUsers.length,
+      qualifiedCount,
+      winnerCount: state.winners.length,
+      roundCount: state.nextRound - 1
+    };
+  }
+
+  async function refreshCloudData() {
+    if (cloud.isAdmin) {
+      await refreshAdminData();
+      return;
+    }
+    await refreshOwnData();
+  }
+
+  async function ensureCloudAuth() {
+    let sessionResult = await db.auth.getSession();
+    if (sessionResult.error) throw sessionResult.error;
+    if (!sessionResult.data.session) {
+      const anonymousResult = await db.auth.signInAnonymously();
+      if (anonymousResult.error) throw anonymousResult.error;
+      sessionResult = await db.auth.getSession();
+      if (sessionResult.error) throw sessionResult.error;
+    }
+    const userResult = await db.auth.getUser();
+    if (userResult.error) throw userResult.error;
+    cloud.user = userResult.data.user;
+    cloud.userId = cloud.user ? cloud.user.id : "";
+    cloud.isAdmin = Boolean(cloud.user && cloud.user.app_metadata && cloud.user.app_metadata.role === "admin");
+    return cloud.user;
+  }
+
+  async function bootstrapCloud() {
+    cloud.loading = true;
+    cloud.error = "";
+    render();
+    try {
+      await ensureCloudAuth();
+      await refreshCloudData();
+      cloud.ready = true;
+    } catch (error) {
+      cloud.ready = true;
+      cloud.error = supabaseErrorMessage(error, "云端数据加载失败");
+      showToast(cloud.error, "error");
+    } finally {
+      cloud.loading = false;
+      render();
     }
   }
 
   function routeName() {
     const hash = window.location.hash.replace(/^#\/?/, "");
     return (hash.split("?")[0] || "home").trim();
+  }
+
+  function isMobileClient() {
+    const userAgent = navigator.userAgent || "";
+    const mobileHint = navigator.userAgentData && typeof navigator.userAgentData.mobile === "boolean"
+      ? navigator.userAgentData.mobile
+      : null;
+    return mobileHint === true
+      || /Android|iPhone|iPad|iPod|IEMobile|Opera Mini|Mobile/i.test(userAgent)
+      || (window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 1024)
+      || window.innerWidth <= 640;
   }
 
   function navigate(path) {
@@ -366,16 +547,18 @@
   }
 
   function renderHeader(route) {
+    const mobile = isMobileClient();
     const navItems = [
       { path: "home", label: "观众入口", icon: "home", active: route === "home" || route === "quiz" || route === "result" },
       { path: "screen", label: "现场大屏", icon: "monitor", active: route === "screen" },
       { path: "admin", label: "管理端", icon: "shield", active: route.startsWith("admin") }
-    ];
+    ].filter((item) => !mobile || item.path === "home");
+    if (mobile && navItems[0]) navItems[0].label = "答题入口";
     header.innerHTML = `
       <a class="skip-link" href="#main-content">跳到主要内容</a>
       <div class="header-inner">
         <a class="brand" href="#/home" aria-label="返回活动首页">
-          <img src="./law-school-logo.png" alt="长治学院法律系" data-fallback="法" data-fallback-class="brand-image-fallback">
+          <img src="${siteImages.logo}" alt="长治学院法律系" data-fallback="法" data-fallback-class="brand-image-fallback">
           <span class="brand-divider"></span>
           <span class="brand-copy">
             <strong>法学知识答题抽奖</strong>
@@ -397,12 +580,12 @@
     footer.innerHTML = `
       <div class="footer-inner">
         <span class="footer-brand">
-          <img src="./law-school-emblem.jpg" alt="" data-fallback="法" data-fallback-class="footer-emblem-fallback">
+          <img src="${siteImages.emblem}" alt="" data-fallback="法" data-fallback-class="footer-emblem-fallback">
           <span>长治学院法律系 · 学法学知识，赢新年好运</span>
         </span>
         <span class="footer-meta">
-          <span>静态网页版</span>
-          <span>数据保存在当前浏览器</span>
+          <span>Supabase 云端共享版</span>
+          <span>参与者与答题数据由行级安全策略保护</span>
           <span>© ${new Date().getFullYear()} CZU Law School</span>
         </span>
       </div>`;
@@ -431,8 +614,8 @@
       startLabel = "继续答题";
     }
 
-    const poolCount = state.participants.length;
-    const lastWinner = state.winners[state.winners.length - 1];
+    const poolCount = cloud.stats.qualifiedCount;
+    const winnerCount = cloud.stats.winnerCount;
     main.innerHTML = `
       <section class="hero" aria-labelledby="hero-title">
         <span class="hero-grid-line"></span>
@@ -470,7 +653,7 @@
 
           <aside class="profile-panel" aria-labelledby="profile-title">
             <h2 id="profile-title" class="profile-title">参与答题</h2>
-            <p class="profile-copy">填写姓名或昵称，头像可选。参与信息会显示在现场大屏抽奖名单中。</p>
+            <p class="profile-copy">填写姓名或昵称，手机号与头像可选。参与信息会安全保存到云端，并在通过后进入现场抽奖池。</p>
             <form id="profile-form" novalidate>
               <div class="avatar-field">
                 <label class="avatar-button" for="avatar-input" aria-label="上传头像">
@@ -488,7 +671,7 @@
                 <label for="nickname">姓名或昵称</label>
                 <input
                   id="nickname"
-                  class="text-input ${ui.profileError ? "input-error" : ""}"
+                  class="text-input ${ui.profileError || ui.nicknameError ? "input-error" : ""}"
                   name="nickname"
                   maxlength="20"
                   autocomplete="nickname"
@@ -496,9 +679,33 @@
                   value="${escapeHtml(state.user.nickname)}"
                   data-action="nickname-input"
                 >
-                ${ui.profileError ? '<span class="field-help" style="color: var(--danger);">请先填写姓名或昵称。</span>' : ""}
+                ${ui.profileError
+                  ? '<span class="field-help" style="color: var(--danger);">请先填写姓名或昵称。</span>'
+                  : ui.nicknameError
+                    ? `<span class="field-help" style="color: var(--danger);">${escapeHtml(ui.nicknameError)}</span>`
+                    : ""}
               </div>
               ${statusMarkup}
+              <div class="field">
+                <label for="phone">手机号（可选）</label>
+                <input
+                  id="phone"
+                  class="text-input"
+                  name="phone"
+                  type="tel"
+                  maxlength="30"
+                  autocomplete="tel"
+                  placeholder="用于活动联系，可不填写"
+                  value="${escapeHtml(state.user.phone)}"
+                  data-action="phone-input"
+                >
+              </div>
+              ${cloud.error ? `
+                <div class="status-strip failed">
+                  ${icon("alert", "sm")}
+                  <span>${escapeHtml(cloud.error)}</span>
+                  <button class="btn btn-sm btn-ghost" type="button" data-action="retry-cloud">重试</button>
+                </div>` : ""}
               ${!settings.registrationOpen ? `
                 <div class="status-strip failed">${icon("lock", "sm")}<span>本场答题通道已关闭。</span></div>` : ""}
               ${!settings.quizPublished ? `
@@ -506,9 +713,9 @@
               <button
                 class="btn btn-primary btn-lg btn-block"
                 type="submit"
-                ${ui.submitting ? "disabled" : ""}
+                ${ui.submitting || cloud.loading || !cloud.ready || cloud.error ? "disabled" : ""}
               >
-                ${ui.submitting ? "正在准备题目" : startLabel}
+                ${ui.submitting || cloud.loading || !cloud.ready ? "正在连接云端" : cloud.error ? "云端暂不可用" : startLabel}
                 ${icon(result || attempt ? "chevronRight" : "arrowRight")}
               </button>
               <p class="minor-note">每人仅有一次答题机会。超时答卷将自动提交。</p>
@@ -521,13 +728,11 @@
         <div class="activity-summary">
           <div class="activity-summary-copy">
             <h2>现场抽奖正在进行</h2>
-            <p>${lastWinner
-              ? `最新中奖：${escapeHtml(lastWinner.nickname)} · 第 ${lastWinner.round} 轮`
-              : "现场名单会随答题结果更新，中奖结果以活动现场公示为准。"}</p>
+            <p>参与人数与答题记录实时保存到云端，中奖结果以活动现场大屏公示为准。</p>
           </div>
           <div class="summary-stats">
             <div class="summary-stat"><strong>${poolCount}</strong><span>现场抽奖池人数</span></div>
-            <div class="summary-stat"><strong>${state.winners.length}</strong><span>累计中奖人次</span></div>
+            <div class="summary-stat"><strong>${winnerCount}</strong><span>累计中奖人次</span></div>
             <div class="summary-stat"><strong>${activeQuestions().length}</strong><span>当前已启用题目</span></div>
           </div>
         </div>
@@ -535,6 +740,10 @@
   }
 
   function renderQuiz() {
+    if (cloud.ready && state.result) {
+      navigate("result");
+      return;
+    }
     const attempt = state.currentAttempt;
     if (!attempt) {
       navigate("home");
@@ -604,6 +813,10 @@
   }
 
   function renderResult() {
+    if (!cloud.ready || cloud.loading) {
+      main.innerHTML = '<section class="result-page"><div class="result-shell"><div class="result-head"><div class="result-emblem"><span>法</span></div><h1>正在读取结果</h1></div></div></section>';
+      return;
+    }
     const result = state.result;
     if (!result) {
       navigate("home");
@@ -650,7 +863,7 @@
             <div>
               <strong>${result.passed ? "答题结果已记录" : "本次答题已完成"}</strong>
               <p>${result.passed
-                ? "当前浏览器已保存本次抽奖资格。活动现场请以大屏公示为最终结果。"
+                ? "你的答题结果已保存到 Supabase，并已进入现场抽奖池。活动现场请以大屏公示为最终结果。"
                 : "每位参与者只有一次答题机会，感谢你关注本次法学知识活动。"}</p>
             </div>
           </div>
@@ -663,6 +876,14 @@
   }
 
   function renderScreen() {
+    if (!cloud.ready || cloud.loading) {
+      main.innerHTML = '<section class="screen-page"><div class="screen-shell"><div class="pool-empty">正在读取 Supabase 实时抽奖数据</div></div></section>';
+      return;
+    }
+    if (!cloud.isAdmin) {
+      renderAdminLogin();
+      return;
+    }
     const participants = state.participants.slice().reverse();
     const eligible = eligibleParticipants();
     const count = Number(state.settings.lotteryCount) || 1;
@@ -679,7 +900,7 @@
         <div class="stage-seal"><span>抽</span></div>
         <div class="stage-kicker">第 ${displayRound} 轮</div>
         <div class="stage-title">等待开始</div>
-        <p class="stage-copy">本轮将从 ${eligible.length} 名可抽取参与者中随机抽出 ${count} 人</p>
+        <p class="stage-copy">羊年好运 · 本轮将从 ${eligible.length} 名可抽取参与者中随机抽出 ${count} 人</p>
         <button class="draw-button" type="button" data-action="screen-start" ${canDraw ? "" : "disabled"}>
           ${canDraw ? "开始抽奖" : "可抽取人数不足"}
         </button>
@@ -722,11 +943,18 @@
         <div class="screen-shell">
           <header class="screen-head">
             <div class="screen-brand">
-              <img src="./law-school-emblem.jpg" alt="" data-fallback="法" data-fallback-class="screen-emblem-fallback">
+              <img src="${siteImages.emblem}" alt="" data-fallback="法" data-fallback-class="screen-emblem-fallback">
               <div>
                 <h1>${escapeHtml(state.settings.eventTitle)}</h1>
-                <p>${escapeHtml(state.settings.subtitle)} · 现场抽奖实时名单</p>
+                <p>${escapeHtml(state.settings.subtitle)} · 丁未羊年 · 现场抽奖实时名单</p>
               </div>
+            </div>
+            <div class="screen-zodiac" aria-label="丁未羊年，福满新岁">
+              <span class="screen-zodiac-character">羊</span>
+              <span>
+                <strong>丁未羊年</strong>
+                <small>福满新岁</small>
+              </span>
             </div>
             <div class="screen-stats">
               <div class="screen-stat"><span>抽奖池人数</span><strong>${state.participants.length}</strong></div>
@@ -754,10 +982,14 @@
                   : '<div class="pool-empty">等待第一位答题通过者</div>'}
               </div>
             </aside>
-            <section class="draw-stage ${ui.screenMode}" aria-live="polite">${stage}</section>
+            <section class="draw-stage ${ui.screenMode}" aria-live="polite">
+              <div class="goat-watermark">${goatMarkSvg()}</div>
+              <div class="stage-year">2027 · 丁未羊年</div>
+              ${stage}
+            </section>
           </div>
           <footer class="screen-foot">
-            <span>静态演示版 · 浏览器本地数据 · 每人随机 ${state.settings.questionCount} 题 · 限时 ${formatTimeLimit(state.settings.quizDurationSeconds)}</span>
+            <span>Supabase 云端数据 · 每人随机 ${state.settings.questionCount} 题 · 限时 ${formatTimeLimit(state.settings.quizDurationSeconds)}</span>
             <div class="button-row">
               <button class="btn btn-sm btn-ghost" type="button" data-action="fullscreen">${icon("fullscreen", "sm")}全屏显示</button>
               <a class="btn btn-sm btn-ghost" href="#/admin">${icon("settings", "sm")}大屏设置</a>
@@ -776,16 +1008,12 @@
               <div class="admin-mark">法</div>
               <div class="eyebrow">活动管理端</div>
               <h1>掌控题库、名单与现场抽奖节奏</h1>
-              <p>查看实时抽奖池、导出名单、调整活动规则并进入现场大屏。静态网页版的管理数据仅保存在当前浏览器。</p>
+              <p>查看云端实时抽奖池、导出名单、调整活动规则并进入现场大屏。管理员身份由 Supabase Auth 与行级安全策略共同验证。</p>
             </div>
             <div class="admin-login-card">
               <h2>管理员登录</h2>
-              <p>使用本场活动管理员账号进入管理台。</p>
+              <p>输入 Supabase 管理员账号密码进入管理台。</p>
               <form id="admin-login-form">
-                <div class="field">
-                  <label for="admin-username">管理员账号</label>
-                  <input id="admin-username" class="text-input" name="username" autocomplete="username" placeholder="请输入管理员账号" required>
-                </div>
                 <div class="field">
                   <label for="admin-password">登录密码</label>
                   <input id="admin-password" class="text-input" name="password" type="password" autocomplete="current-password" placeholder="请输入登录密码" required>
@@ -794,9 +1022,8 @@
                 <button class="btn btn-primary btn-lg btn-block" type="submit">${icon("lock")}进入管理端</button>
               </form>
               <div class="demo-credential">
-                初始账号：<strong>现场管理员</strong><br>
-                初始密码：<strong>CZXYLaw2026</strong><br>
-                登录后可在活动设置中修改密码。
+                管理员邮箱：<strong>${escapeHtml(SUPABASE_ADMIN_EMAIL)}</strong><br>
+                请先在 Supabase Authentication 中创建此账号，并将会话用户的 <strong>app_metadata.role</strong> 设置为 <strong>admin</strong>。
               </div>
               <p class="minor-note"><a href="#/home">返回观众答题首页</a></p>
             </div>
@@ -907,10 +1134,6 @@
           <div class="switch-copy"><strong>发布当前题库</strong><span>关闭后首页会提示题目尚未发布。</span></div>
           <label class="switch"><input name="quizPublished" type="checkbox" ${settings.quizPublished ? "checked" : ""}><span class="switch-ui"></span></label>
         </div>
-        <div class="switch-row">
-          <div class="switch-copy"><strong>允许重复中奖</strong><span>开启后，已中奖者仍会进入后续轮次。</span></div>
-          <label class="switch"><input name="allowRepeatWinners" type="checkbox" ${settings.allowRepeatWinners ? "checked" : ""}><span class="switch-ui"></span></label>
-        </div>
         <div class="settings-actions">
           <button class="btn btn-primary" type="submit">${icon("check")}保存活动设置</button>
         </div>
@@ -954,19 +1177,18 @@
   }
 
   function renderAdminData() {
-    const participants = state.participants.slice().reverse();
+    const participants = cloud.allUsers.slice().reverse();
     const winners = state.winners.slice().reverse();
     return `
       <div class="data-actions" style="margin-bottom: 18px;">
-        <button class="btn btn-secondary btn-sm" type="button" data-action="export-pool">${icon("download", "sm")}导出抽奖池</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="refresh-cloud">${icon("rotate", "sm")}刷新云端数据</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="export-pool">${icon("download", "sm")}导出参与者</button>
         <button class="btn btn-secondary btn-sm" type="button" data-action="export-winners">${icon("download", "sm")}导出中奖记录</button>
-        <button class="btn btn-ghost btn-sm" type="button" data-action="seed-demo">${icon("sparkles", "sm")}补充演示名单</button>
-        <button class="btn btn-danger btn-sm" type="button" data-action="clear-pool">${icon("trash", "sm")}清空抽奖池</button>
-        <button class="btn btn-danger btn-sm" type="button" data-action="clear-winners">${icon("rotate", "sm")}清空中奖记录</button>
+        <button class="btn btn-danger btn-sm" type="button" data-action="clear-winners">${icon("rotate", "sm")}重置中奖状态</button>
       </div>
       <div class="overview-grid">
         <section class="overview-block">
-          <h3>抽奖池名单 · ${participants.length} 人</h3>
+          <h3>参与者名单 · ${participants.length} 人</h3>
           ${participants.length
             ? `<div class="data-list">${participants.map((person) => `
                 <div class="data-row">
@@ -974,14 +1196,18 @@
                     ${avatarMarkup(person)}
                     <div class="data-person-main">
                       <strong>${escapeHtml(person.nickname)}</strong>
-                      <span class="data-meta">${formatDateTime(person.enteredAt)}${person.isDemo ? " · 演示名单" : ""}</span>
+                      <span class="data-meta">${formatDateTime(person.joined_at)}${person.phone ? ` · ${escapeHtml(person.phone)}` : ""}</span>
                     </div>
                   </div>
-                  ${state.winners.some((winner) => winner.participantId === person.id)
-                    ? '<span class="winner-status">已中奖</span>'
-                    : '<span class="data-meta">待抽取</span>'}
+                  ${person.is_winner
+                    ? `<span class="winner-status">第${person.winner_round || "-"}轮中奖</span>`
+                    : Array.isArray(person.answers) && person.answers.some((answer) => Number(answer.score) === Number(answer.total) && !answer.timed_out)
+                      ? '<span class="data-meta">已入池</span>'
+                      : Array.isArray(person.answers) && person.answers.length
+                        ? '<span class="data-meta">已答题未通过</span>'
+                        : '<span class="data-meta">未答题</span>'}
                 </div>`).join("")}</div>`
-            : '<div class="admin-empty">抽奖池暂无参与者</div>'}
+            : '<div class="admin-empty">云端暂无参与者</div>'}
         </section>
         <section class="overview-block">
           <h3>中奖记录 · ${winners.length} 人次</h3>
@@ -1004,7 +1230,7 @@
       <div class="qr-layout">
         <section class="qr-poster" aria-label="活动二维码海报预览">
           <div class="qr-poster-brand">
-            <img src="./law-school-emblem.jpg" alt="" data-fallback="法" data-fallback-class="qr-emblem-fallback">
+            <img src="${siteImages.emblem}" alt="" data-fallback="法" data-fallback-class="qr-emblem-fallback">
             <div>
               <span>长治学院法律系</span>
               <strong>迎新年法学知识答题抽奖</strong>
@@ -1053,11 +1279,7 @@
     return `
       <div class="overview-grid">
         <form id="password-form" class="overview-block">
-          <h3>修改管理员密码</h3>
-          <div class="field">
-            <label for="current-password">当前密码</label>
-            <input id="current-password" class="text-input" type="password" name="currentPassword" autocomplete="current-password" required>
-          </div>
+          <h3>修改 Supabase 管理员密码</h3>
           <div class="field">
             <label for="new-password">新密码</label>
             <input id="new-password" class="text-input" type="password" name="newPassword" autocomplete="new-password" minlength="8" required>
@@ -1071,7 +1293,7 @@
         </form>
         <section class="overview-block">
           <h3>活动链接</h3>
-          <p class="field-help" style="font-size: 12px; line-height: 1.8;">将公开活动链接发送给参与者，或在大屏设备上打开现场抽奖页面。静态版数据不会跨浏览器同步。</p>
+          <p class="field-help" style="font-size: 12px; line-height: 1.8;">将公开活动链接发送给参与者，或在大屏设备上打开现场抽奖页面。参与者和答题数据通过 Supabase 云端共享。</p>
           <div class="field">
             <label for="activity-link">当前活动地址</label>
             <input id="activity-link" class="text-input" readonly value="${escapeHtml(activityEntryUrl())}">
@@ -1138,7 +1360,7 @@
   }
 
   function renderAdmin() {
-    if (!adminSession) {
+    if (!cloud.isAdmin) {
       document.title = "管理员登录 | 长治学院法律系";
       renderAdminLogin();
       return;
@@ -1150,6 +1372,12 @@
   function render() {
     clearPageTimers();
     const route = routeName();
+    const mobile = isMobileClient();
+    document.body.classList.toggle("mobile-client", mobile);
+    if (mobile && (route === "screen" || route === "admin")) {
+      window.location.replace("#/home");
+      return;
+    }
     renderHeader(route);
     renderFooter();
     document.title = {
@@ -1157,7 +1385,7 @@
       quiz: "正在答题",
       result: "答题结果",
       screen: "现场抽奖大屏",
-      admin: adminSession ? "活动管理台" : "管理员登录"
+      admin: cloud.isAdmin ? "活动管理台" : "管理员登录"
     }[route] + " | 长治学院法律系";
 
     if (route === "home") {
@@ -1173,6 +1401,7 @@
       }
       renderScreen();
       if (ui.screenMode === "rolling") startRollingTimer();
+      startScreenPolling();
     } else if (route === "admin") {
       renderAdmin();
     } else {
@@ -1229,7 +1458,25 @@
     addPageTimer(interval);
   }
 
+  function startScreenPolling() {
+    if (!cloud.isAdmin) return;
+    const interval = window.setInterval(async () => {
+      if (routeName() !== "screen") return;
+      try {
+        await refreshAdminData();
+        if (ui.screenMode !== "rolling") renderScreen();
+      } catch (error) {
+        // The next poll retries; the current screen should stay visible.
+      }
+    }, 3000);
+    addPageTimer(interval);
+  }
+
   async function startQuizFromHome() {
+    if (!cloud.ready || cloud.loading || cloud.error) {
+      showToast(cloud.error || "云端尚未连接，请稍后重试。", "error");
+      return;
+    }
     if (state.result) {
       navigate("result");
       return;
@@ -1237,6 +1484,7 @@
     const nickname = state.user.nickname.trim();
     if (!nickname) {
       ui.profileError = true;
+      ui.nicknameError = "";
       renderHome();
       const input = document.getElementById("nickname");
       if (input) input.focus();
@@ -1244,36 +1492,63 @@
       return;
     }
     ui.profileError = false;
-    if (state.currentAttempt) {
+    ui.nicknameError = "";
+    ui.submitting = true;
+    renderHome();
+    try {
+      const profileResult = await db.rpc("upsert_profile", {
+        p_nickname: nickname,
+        p_phone: state.user.phone.trim() || null,
+        p_avatar_data: state.user.avatar || null
+      });
+      if (profileResult.error) throw profileResult.error;
+      applyCloudProfile(Array.isArray(profileResult.data) ? profileResult.data[0] : profileResult.data);
+      await refreshOwnData();
+      if (state.result) {
+        navigate("result");
+        return;
+      }
+      if (state.currentAttempt) {
+        navigate("quiz");
+        return;
+      }
+      if (!state.settings.registrationOpen) {
+        showToast("本场答题通道已关闭。", "error");
+        return;
+      }
+      if (!state.settings.quizPublished) {
+        showToast("本场题目尚未发布。", "error");
+        return;
+      }
+      const available = activeQuestions();
+      if (!available.length) {
+        showToast("当前没有已启用题目。", "error");
+        return;
+      }
+      const count = Math.min(Math.max(1, Number(state.settings.questionCount) || 1), available.length);
+      const selected = pickRandom(available, count);
+      state.currentAttempt = {
+        id: `attempt-${Date.now()}`,
+        startedAt: new Date().toISOString(),
+        deadlineAt: new Date(Date.now() + Math.max(15, Number(state.settings.quizDurationSeconds) || 300) * 1000).toISOString(),
+        questionIds: selected.map((question) => question.id),
+        answers: {},
+        currentIndex: 0
+      };
+      state.result = null;
+      saveState();
       navigate("quiz");
-      return;
+    } catch (error) {
+      if (isNicknameTakenError(error)) {
+        ui.nicknameError = "该昵称已被使用";
+        showToast("该昵称已被使用", "error");
+      } else {
+        showToast(supabaseErrorMessage(error, "参与信息保存失败，请稍后重试。"), "error");
+      }
+    } finally {
+      ui.submitting = false;
+      if (routeName() === "home") renderHome();
     }
-    if (!state.settings.registrationOpen) {
-      showToast("本场答题通道已关闭。", "error");
-      return;
-    }
-    if (!state.settings.quizPublished) {
-      showToast("本场题目尚未发布。", "error");
-      return;
-    }
-    const available = activeQuestions();
-    if (!available.length) {
-      showToast("当前没有已启用题目。", "error");
-      return;
-    }
-    const count = Math.min(Math.max(1, Number(state.settings.questionCount) || 1), available.length);
-    const selected = pickRandom(available, count);
-    state.currentAttempt = {
-      id: `attempt-${Date.now()}`,
-      startedAt: new Date().toISOString(),
-      deadlineAt: new Date(Date.now() + Math.max(15, Number(state.settings.quizDurationSeconds) || 300) * 1000).toISOString(),
-      questionIds: selected.map((question) => question.id),
-      answers: {},
-      currentIndex: 0
-    };
-    state.result = null;
-    saveState();
-    navigate("quiz");
   }
 
   function selectQuizOption(answer) {
@@ -1322,7 +1597,7 @@
         message: unanswered > 0 ? `还有 ${unanswered} 道题未作答，提交后将直接判定。` : "提交后不可修改答案，确认提交答卷吗？",
         confirmText: "确认提交"
       });
-      if (confirmed) submitQuiz(false);
+      if (confirmed) await submitQuiz(false);
       return;
     }
     attempt.currentIndex += 1;
@@ -1332,7 +1607,7 @@
     startQuizTimer();
   }
 
-  function submitQuiz(timedOut) {
+  async function submitQuiz(timedOut) {
     if (ui.submitting) return;
     const attempt = state.currentAttempt;
     if (!attempt) {
@@ -1347,39 +1622,44 @@
       if (attempt.answers[question.id] === question.correctAnswer) score += 1;
     });
     const isTimedOut = Boolean(timedOut) || Date.now() >= new Date(attempt.deadlineAt).getTime();
-    const passed = !isTimedOut && score === questions.length;
-    const submittedAt = new Date().toISOString();
-    const result = {
-      id: `result-${Date.now()}`,
-      nickname: state.user.nickname.trim() || "参与者",
-      avatar: state.user.avatar || "",
-      passed,
-      timedOut: isTimedOut,
-      score,
-      total: questions.length,
-      durationMs: Math.max(0, new Date(submittedAt).getTime() - new Date(attempt.startedAt).getTime()),
-      submittedAt
-    };
-    state.result = result;
-    state.currentAttempt = null;
-    if (passed) {
-      const existing = state.participants.find((participant) => participant.nickname === result.nickname && !participant.isDemo);
-      if (!existing) {
-        state.participants.push({
-          id: `participant-${Date.now()}`,
-          nickname: result.nickname,
-          avatar: result.avatar,
-          enteredAt: submittedAt,
-          isDemo: false
-        });
-      } else {
-        existing.avatar = result.avatar;
-        existing.enteredAt = submittedAt;
+    const durationMs = Math.max(0, Date.now() - new Date(attempt.startedAt).getTime());
+    try {
+      let answerResult = await db
+        .from("answers")
+        .insert({
+          user_id: cloud.userId,
+          score,
+          total: questions.length,
+          duration_ms: durationMs,
+          timed_out: isTimedOut,
+          details: attempt.answers
+        })
+        .select("*")
+        .single();
+
+      if (answerResult.error && answerResult.error.code === "23505") {
+        answerResult = await db
+          .from("answers")
+          .select("*")
+          .eq("user_id", cloud.userId)
+          .order("answered_at", { ascending: false })
+          .limit(1)
+          .single();
       }
+      if (answerResult.error) throw answerResult.error;
+
+      state.result = answerToResult(answerResult.data, cloud.profile);
+      state.currentAttempt = null;
+      saveState();
+      await refreshPublicStats();
+      ui.submitting = false;
+      navigate("result");
+    } catch (error) {
+      ui.submitting = false;
+      showToast(supabaseErrorMessage(error, "答卷提交失败，请稍后重试。"), "error");
+      renderQuiz();
+      startQuizTimer();
     }
-    saveState();
-    ui.submitting = false;
-    navigate("result");
   }
 
   async function handleAvatar(file) {
@@ -1443,34 +1723,44 @@
     startRollingTimer();
   }
 
-  function stopScreenDraw() {
+  async function stopScreenDraw() {
     if (ui.screenMode !== "rolling") return;
     clearPageTimers();
-    const round = Number(state.nextRound) || 1;
-    const winners = ui.screenRollingWinner.slice();
-    const drawnAt = new Date().toISOString();
-    winners.forEach((person) => {
-      state.winners.push({
-        id: `winner-${Date.now()}-${person.id}`,
-        participantId: person.id,
-        nickname: person.nickname,
-        avatar: person.avatar || "",
-        round,
-        drawnAt
-      });
-    });
-    state.nextRound = round + 1;
-    saveState();
-    ui.screenCurrentWinners = winners.map((person) => ({
-      participantId: person.id,
-      nickname: person.nickname,
-      round
-    }));
-    ui.screenMode = "result";
-    renderScreen();
+    try {
+      const count = Number(state.settings.lotteryCount) || 1;
+      const { data, error } = await db.rpc("draw_winners", { p_count: count });
+      if (error) throw error;
+      const winners = Array.isArray(data) ? data : [];
+      if (!winners.length) throw new Error("本轮没有产生中奖者");
+      ui.screenCurrentWinners = winners.map((winner) => ({
+        participantId: winner.id,
+        nickname: winner.nickname,
+        avatar: winner.avatar_data || "",
+        round: winner.winner_round
+      }));
+      await refreshAdminData();
+      ui.screenMode = "result";
+      renderScreen();
+    } catch (error) {
+      ui.screenMode = "idle";
+      ui.screenCurrentWinners = [];
+      ui.screenRollingWinner = [];
+      showToast(
+        /NOT_ENOUGH_ELIGIBLE/.test(String(error.message))
+          ? "可抽取人数不足，请先让更多参与者完成答题。"
+          : supabaseErrorMessage(error, "云端抽奖失败，请稍后重试。"),
+        "error"
+      );
+      renderScreen();
+    }
   }
 
-  function continueScreenRound() {
+  async function continueScreenRound() {
+    try {
+      await refreshAdminData();
+    } catch (error) {
+      showToast(supabaseErrorMessage(error, "刷新参与名单失败。"), "error");
+    }
     ui.screenDismissedRound = Math.max(ui.screenDismissedRound, state.nextRound - 1);
     ui.screenMode = "idle";
     ui.screenCurrentWinners = [];
@@ -1491,14 +1781,20 @@
       headers = ["轮次", "姓名", "抽奖时间"];
       rows = state.winners.map((winner) => [winner.round, winner.nickname, formatDateTime(winner.drawnAt)]);
     } else {
-      filename = "抽奖池名单.csv";
-      headers = ["姓名", "入池时间", "是否中奖", "来源"];
-      rows = state.participants.map((person) => [
+      filename = "参与者名单.csv";
+      headers = ["姓名", "手机号", "参与时间", "答对题数", "总题数", "是否中奖", "中奖轮次"];
+      rows = cloud.allUsers.map((person) => {
+        const answer = Array.isArray(person.answers) ? person.answers[0] : null;
+        return [
         person.nickname,
-        formatDateTime(person.enteredAt),
-        state.winners.some((winner) => winner.participantId === person.id) ? "是" : "否",
-        person.isDemo ? "演示名单" : "答题通过"
-      ]);
+        person.phone || "",
+        formatDateTime(person.joined_at),
+        answer ? answer.score : "",
+        answer ? answer.total : "",
+        person.is_winner ? "是" : "否",
+        person.winner_round || ""
+        ];
+      });
     }
     const csv = `\ufeff${[headers, ...rows].map((row) => row.map(sanitize).join(",")).join("\r\n")}`;
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -1520,48 +1816,45 @@
       confirmText: "退出"
     });
     if (!confirmed) return;
-    adminSession = false;
-    sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    ui.adminTab = "overview";
-    navigate("home");
-  }
-
-  async function clearPool() {
-    const confirmed = await confirmDialog({
-      title: "清空抽奖池",
-      message: "所有参与名单将被删除，已产生的中奖记录会保留。",
-      confirmText: "确认清空",
-      danger: true
-    });
-    if (!confirmed) return;
+    await db.auth.signOut();
+    cloud.isAdmin = false;
+    cloud.user = null;
+    cloud.userId = "";
+    cloud.allUsers = [];
     state.participants = [];
-    saveState();
-    renderAdmin();
-    showToast("抽奖池已清空。", "success");
+    state.winners = [];
+    state.nextRound = 1;
+    ui.screenMode = "idle";
+    ui.screenCurrentWinners = [];
+    ui.adminTab = "overview";
+    try {
+      await ensureCloudAuth();
+      await refreshOwnData();
+    } catch (error) {
+      cloud.error = supabaseErrorMessage(error, "退出后匿名身份初始化失败");
+    }
+    navigate("home");
   }
 
   async function clearWinners() {
     const confirmed = await confirmDialog({
-      title: "清空中奖记录",
-      message: "所有轮次的中奖记录将被删除，抽奖轮次将重新从第 1 轮开始。",
-      confirmText: "确认清空",
+      title: "重置中奖状态",
+      message: "所有参与者的中奖状态将被清除，之后可以重新进行多轮抽奖。",
+      confirmText: "确认重置",
       danger: true
     });
     if (!confirmed) return;
-    state.winners = [];
-    state.nextRound = 1;
-    saveState();
-    ui.screenMode = "idle";
-    ui.screenCurrentWinners = [];
-    renderAdmin();
-    showToast("中奖记录已清空。", "success");
-  }
-
-  function seedDemoParticipants() {
-    state.participants = createDemoParticipants();
-    saveState();
-    renderAdmin();
-    showToast("已载入 10 位演示参与者。", "success");
+    try {
+      const { error } = await db.rpc("reset_winners");
+      if (error) throw error;
+      await refreshAdminData();
+      ui.screenMode = "idle";
+      ui.screenCurrentWinners = [];
+      renderAdmin();
+      showToast("中奖状态已重置。", "success");
+    } catch (error) {
+      showToast(supabaseErrorMessage(error, "重置中奖状态失败。"), "error");
+    }
   }
 
   function updateSettings(form) {
@@ -1583,7 +1876,7 @@
       lotteryCount,
       registrationOpen: data.get("registrationOpen") === "on",
       quizPublished: data.get("quizPublished") === "on",
-      allowRepeatWinners: data.get("allowRepeatWinners") === "on",
+      allowRepeatWinners: false,
       rules: rules.length ? rules : DEFAULT_RULES.slice()
     };
     state.admin.displayName = String(data.get("displayName") || "").trim() || "现场管理员";
@@ -1656,15 +1949,10 @@
     window.setTimeout(cleanup, 1500);
   }
 
-  function updatePassword(form) {
+  async function updatePassword(form) {
     const data = new FormData(form);
-    const current = String(data.get("currentPassword") || "");
     const next = String(data.get("newPassword") || "");
     const confirm = String(data.get("confirmPassword") || "");
-    if (current !== state.admin.password) {
-      showToast("当前密码不正确。", "error");
-      return;
-    }
     if (next.length < 8 || !/[A-Za-z]/.test(next) || !/\d/.test(next)) {
       showToast("新密码至少 8 位，并同时包含字母和数字。", "error");
       return;
@@ -1673,10 +1961,13 @@
       showToast("两次输入的新密码不一致。", "error");
       return;
     }
-    state.admin.password = next;
-    saveState();
+    const { error } = await db.auth.updateUser({ password: next });
+    if (error) {
+      showToast(supabaseErrorMessage(error, "密码更新失败。"), "error");
+      return;
+    }
     form.reset();
-    showToast("管理员密码已更新。", "success");
+    showToast("Supabase 管理员密码已更新。", "success");
   }
 
   function filterQuestionRows() {
@@ -1729,17 +2020,39 @@
     } else if (action === "screen-start") {
       startScreenDraw();
     } else if (action === "screen-stop") {
-      stopScreenDraw();
+      await stopScreenDraw();
     } else if (action === "screen-continue") {
-      continueScreenRound();
+      await continueScreenRound();
     } else if (action === "export-pool") {
       exportCsv("pool");
     } else if (action === "export-winners") {
       exportCsv("winners");
-    } else if (action === "seed-demo") {
-      seedDemoParticipants();
-    } else if (action === "clear-pool") {
-      await clearPool();
+    } else if (action === "refresh-cloud") {
+      try {
+        await refreshAdminData();
+        renderAdmin();
+        showToast("云端数据已刷新。", "success");
+      } catch (error) {
+        showToast(supabaseErrorMessage(error, "刷新云端数据失败。"), "error");
+      }
+    } else if (action === "retry-cloud") {
+      cloud.loading = true;
+      cloud.error = "";
+      render();
+      try {
+        await ensureCloudAuth();
+        await refreshCloudData();
+        cloud.ready = true;
+        render();
+        showToast("云端连接已恢复。", "success");
+      } catch (error) {
+        cloud.error = supabaseErrorMessage(error, "云端数据加载失败");
+        render();
+        showToast(cloud.error, "error");
+      } finally {
+        cloud.loading = false;
+        render();
+      }
     } else if (action === "clear-winners") {
       await clearWinners();
     } else if (action === "admin-logout") {
@@ -1772,6 +2085,14 @@
         ui.profileError = false;
         target.classList.remove("input-error");
       }
+      if (ui.nicknameError) {
+        ui.nicknameError = "";
+        target.classList.remove("input-error");
+        const help = target.parentElement.querySelector(".field-help");
+        if (help) help.remove();
+      }
+    } else if (target.dataset.action === "phone-input") {
+      state.user.phone = target.value.slice(0, 30);
     } else if (target.dataset.action === "filter-questions") {
       ui.questionSearch = target.value;
       filterQuestionRows();
@@ -1793,29 +2114,53 @@
     const form = event.target;
     if (form.id === "profile-form") {
       const nicknameInput = form.querySelector('[name="nickname"]');
+      const phoneInput = form.querySelector('[name="phone"]');
       state.user.nickname = String(nicknameInput.value || "").trim().slice(0, 20);
+      state.user.phone = String(phoneInput && phoneInput.value || "").trim().slice(0, 30);
       saveState();
       await startQuizFromHome();
     } else if (form.id === "admin-login-form") {
       const data = new FormData(form);
-      const username = String(data.get("username") || "").trim();
       const password = String(data.get("password") || "");
-      if (username !== state.admin.username || password !== state.admin.password) {
-        ui.loginError = "管理员账号或密码不正确。";
+      ui.loginError = "";
+      const loginResult = await db.auth.signInWithPassword({
+        email: SUPABASE_ADMIN_EMAIL,
+        password
+      });
+      if (loginResult.error) {
+        ui.loginError = supabaseErrorMessage(loginResult.error, "管理员密码不正确。");
         renderAdminLogin();
         return;
       }
-      ui.loginError = "";
-      adminSession = true;
-      sessionStorage.setItem(ADMIN_SESSION_KEY, "active");
-      renderAdmin();
-      showToast("已进入活动管理台。", "success");
+      cloud.user = loginResult.data.user;
+      cloud.userId = cloud.user.id;
+      cloud.isAdmin = Boolean(cloud.user.app_metadata && cloud.user.app_metadata.role === "admin");
+      if (!cloud.isAdmin) {
+        await db.auth.signOut();
+        ui.loginError = "该账号尚未设置 app_metadata.role = admin。";
+        renderAdminLogin();
+        return;
+      }
+      try {
+        await refreshAdminData();
+        cloud.ready = true;
+        if (routeName() === "screen") {
+          renderScreen();
+          startScreenPolling();
+        } else {
+          renderAdmin();
+        }
+        showToast("已连接到 Supabase 管理端。", "success");
+      } catch (error) {
+        ui.loginError = supabaseErrorMessage(error, "管理员数据加载失败。");
+        renderAdminLogin();
+      }
     } else if (form.id === "settings-form") {
       updateSettings(form);
     } else if (form.id === "qr-form") {
       updateQrSettings(form);
     } else if (form.id === "password-form") {
-      updatePassword(form);
+      await updatePassword(form);
     }
   });
 
@@ -1851,5 +2196,13 @@
     if (routeName() === "admin") renderAdmin();
   });
 
-  render();
+  window.addEventListener("resize", () => {
+    const nextMobileMode = isMobileClient();
+    if (nextMobileMode !== lastMobileMode) {
+      lastMobileMode = nextMobileMode;
+      render();
+    }
+  });
+
+  bootstrapCloud();
 })();
